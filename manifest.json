@@ -1,0 +1,20 @@
+{
+  "short_name": "图床",
+  "name": "月岛 - 图床",
+  "start_url": "/",
+  "display": "standalone",
+  "theme_color": "#000000",
+  "background_color": "#ffffff",
+  "icons": [
+    {
+      "src": "https://upload.moonchan.xyz/api/01LLWEUU3FJMO7SPS6M5H24KC6SP3JLGBV/192x192.webp", 
+      "sizes": "192x192",
+      "type": "image/webp"
+    },
+    {
+      "src": "https://upload.moonchan.xyz/api/01LLWEUU432RM5QU7SBBDYNR6S2XMK5KJ2/512x512.webp",
+      "sizes": "512x512",
+      "type": "image/webp"
+    }
+  ]
+}

@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title>WebRTC Data Channel (UDP Mode) Example</title>
+    <style>
+        body { font-family: monospace; padding: 20px; }
+        .container { display: flex; gap: 20px; }
+        .box { border: 1px solid #ccc; padding: 10px; flex: 1; }
+        button { cursor: pointer; padding: 5px 10px; background: #eee; border: 1px solid #999; }
+        #logs { height: 200px; overflow-y: scroll; background: #f0f0f0; border: 1px solid #999; margin-top: 10px; padding: 5px; }
+    </style>
+</head>
+<body>
+
+    <h2>WebRTC DataChannel (模拟 UDP 行为)</h2>
+    <p>点击 "建立连接" 模拟两个客户端握手，然后发送消息。</p>
+    
+    <div class="container">
+        <div class="box">
+            <h3>Peer A (发送端/Go模拟)</h3>
+            <button id="btnConnect">1. 建立连接</button>
+            <br><br>
+            <input type="text" id="msgInput" placeholder="输入消息..." value="Hello UDP!">
+            <button id="btnSend" disabled>2. 发送消息</button>
+        </div>
+        <div class="box">
+            <h3>Peer B (接收端)</h3>
+            <div id="status">状态: 等待连接...</div>
+            <div id="lastMsg">收到: -</div>
+        </div>
+    </div>
+
+    <div id="logs"></div>
+
+    <script>
+        // 日志辅助函数
+        function log(msg) {
+            const el = document.getElementById('logs');
+            el.innerHTML += `<div>[${new Date().toLocaleTimeString()}] ${msg}</div>`;
+            el.scrollTop = el.scrollHeight;
+        }
+
+        // ==========================================
+        // 核心代码开始
+        // ==========================================
+
+        let localConnection;  // 代表 Peer A
+        let remoteConnection; // 代表 Peer B
+        let sendChannel;      // A 的发送通道
+        
+        // 配置：模拟 UDP 的关键参数
+        const dataConstraint = {
+            ordered: false,       // 不保证顺序 (UDP特性)
+            maxRetransmits: 0     // 不重传 (UDP特性，丢包就丢了)
+        };
+
+        async function startConnection() {
+            log("开始建立连接...");
+            document.getElementById('btnConnect').disabled = true;
+
+            // 1. 创建两个连接对象 (在真实场景中，这两个对象在不同的电脑上)
+            localConnection = new RTCPeerConnection();
+            remoteConnection = new RTCPeerConnection();
+
+            // 2. 处理 ICE 候选 (网络路径发现)
+            // 当 A 找到一个网络路径，直接传给 B (在真实场景中要通过 WebSocket 发送)
+            localConnection.onicecandidate = e => {
+                if (e.candidate) {
+                    remoteConnection.addIceCandidate(e.candidate)
+                        .catch(err => log("Remote 添加 ICE 失败: " + err));
+                }
+            };
+            
+            // 当 B 找到一个网络路径，传给 A
+            remoteConnection.onicecandidate = e => {
+                if (e.candidate) {
+                    localConnection.addIceCandidate(e.candidate)
+                        .catch(err => log("Local 添加 ICE 失败: " + err));
+                }
+            };
+
+            // 3. Peer A 创建数据通道 (Data Channel)
+            // 注意：必须在 createOffer 之前创建通道
+            sendChannel = localConnection.createDataChannel("udp_channel", dataConstraint);
+            log(`创建 DataChannel: ordered=${dataConstraint.ordered}`);
+
+            // 监听 A 的通道状态
+            sendChannel.onopen = () => {
+                log(">>> 通道已打开 (Peer A 可发送)");
+                document.getElementById('btnSend').disabled = false;
+                document.getElementById('status').innerText = "状态: 已连接";
+            };
+
+            // 4. Peer B 监听数据通道事件
+            // 当 A 的通道连接成功后，B 会触发这个事件
+            remoteConnection.ondatachannel = receiveChannelCallback;
+
+            // 5. 交换 SDP (Offer/Answer 流程)
+            try {
+                // A 创建 Offer
+                const offer = await localConnection.createOffer();
+                await localConnection.setLocalDescription(offer);
+                log("Peer A 设置 Local Description");
+
+                // --- 模拟信令传输: Offer 从 A 传到了 B ---
+
+                // B 接收 Offer
+                await remoteConnection.setRemoteDescription(localConnection.localDescription);
+                log("Peer B 设置 Remote Description");
+
+                // B 创建 Answer
+                const answer = await remoteConnection.createAnswer();
+                await remoteConnection.setLocalDescription(answer);
+                log("Peer B 设置 Local Description");
+
+                // --- 模拟信令传输: Answer 从 B 传到了 A ---
+
+                // A 接收 Answer
+                await localConnection.setRemoteDescription(remoteConnection.localDescription);
+                log("Peer A 设置 Remote Description");
+
+            } catch (e) {
+                log("连接建立失败: " + e);
+            }
+        }
+
+        // 处理 Peer B 接收到的通道
+        function receiveChannelCallback(event) {
+            log("Peer B 收到通道请求");
+            const receiveChannel = event.channel;
+            
+            // 监听消息 (二进制或字符串)
+            receiveChannel.onmessage = (event) => {
+                const msg = event.data;
+                log(`Peer B 收到数据: ${msg}`);
+                document.getElementById('lastMsg').innerText = `收到: ${msg}`;
+                
+                // 如果结合 Go Wasm，这里就是调用 Go 函数的地方
+                // window.myGoCallback(msg); 
+            };
+        }
+
+        // 发送消息
+        function sendMessage() {
+            const txt = document.getElementById('msgInput').value;
+            if (sendChannel && sendChannel.readyState === 'open') {
+                sendChannel.send(txt);
+                log(`Peer A 发送: ${txt}`);
+            } else {
+                log("错误: 通道未打开");
+            }
+        }
+
+        // 绑定按钮事件
+        document.getElementById('btnConnect').onclick = startConnection;
+        document.getElementById('btnSend').onclick = sendMessage;
+
+    </script>
+</body>
+</html>
